@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Release</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{7E3A9C2B-4F51-4D8E-9A6B-1C2D3E4F5A6B}</ProjectGuid>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>PickPin</RootNamespace>
+    <AssemblyName>PickPin</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <LangVersion>7.3</LangVersion>
+    <ApplicationIcon>assets\pickpin.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <OutputPath>bin\Release\</OutputPath>
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+    <DefineConstants>TRACE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <OutputPath>bin\Debug\</OutputPath>
+    <DebugType>full</DebugType>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="src\App.cs" />
+    <Compile Include="src\AssemblyInfo.cs" />
+    <Compile Include="src\BorderOverlay.cs" />
+    <Compile Include="src\Hotkeys.cs" />
+    <Compile Include="src\MainWindow.cs" />
+    <Compile Include="src\Native.cs" />
+    <Compile Include="src\PickerWindow.cs" />
+    <Compile Include="src\PinManager.cs" />
+    <Compile Include="src\Settings.cs" />
+    <Compile Include="src\SettingsWindow.cs" />
+    <Compile Include="src\Theme.cs" />
+    <Compile Include="src\ToastWindow.cs" />
+    <Compile Include="src\Ui.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="assets\pickpin.ico">
+      <LogicalName>PickPin.pickpin.ico</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="assets\pickpin.png">
+      <LogicalName>PickPin.pickpin.png</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="assets\pin.cur">
+      <LogicalName>PickPin.pin.cur</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

@@ -1,0 +1,330 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace PickPin
+{
+    internal static class Native
+    {
+        public const int GWL_EXSTYLE = -20;
+        public const int WS_EX_TOPMOST = 0x00000008;
+        public const int WS_EX_TOOLWINDOW = 0x00000080;
+        public const int WS_EX_NOACTIVATE = 0x08000000;
+        public const int WS_EX_TRANSPARENT = 0x00000020;
+        public const int WS_EX_LAYERED = 0x00080000;
+
+        public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        public static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
+        public static readonly IntPtr HWND_TOP = IntPtr.Zero;
+
+        public const uint SWP_NOSIZE = 0x0001;
+        public const uint SWP_NOMOVE = 0x0002;
+        public const uint SWP_NOACTIVATE = 0x0010;
+        public const uint SWP_SHOWWINDOW = 0x0040;
+        public const uint SWP_HIDEWINDOW = 0x0080;
+
+        public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+        public const int DWMWA_CLOAKED = 14;
+
+        public const int SM_XVIRTUALSCREEN = 76;
+        public const int SM_YVIRTUALSCREEN = 77;
+        public const int SM_CXVIRTUALSCREEN = 78;
+        public const int SM_CYVIRTUALSCREEN = 79;
+
+        public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+        public const uint EVENT_OBJECT_SHOW = 0x8002;
+        public const uint EVENT_OBJECT_DESTROY = 0x8001;
+        public const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
+        public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+        public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
+        public const int OBJID_WINDOW = 0;
+
+        public const int GA_ROOT = 2;
+        public const int SW_RESTORE = 9;
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RECT
+        {
+            public int Left, Top, Right, Bottom;
+            public int Width { get { return Right - Left; } }
+            public int Height { get { return Bottom - Top; } }
+            public bool Contains(int x, int y)
+            {
+                return x >= Left && x < Right && y >= Top && y < Bottom;
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct POINT
+        {
+            public int X, Y;
+        }
+
+        public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+        public delegate void WinEventProc(IntPtr hWinEventHook, uint eventType, IntPtr hwnd,
+            int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
+
+        [DllImport("user32.dll")]
+        public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        public static extern bool IsWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern bool IsWindowVisible(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern bool IsIconic(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern bool IsZoomed(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
+            int X, int Y, int cx, int cy, uint uFlags);
+
+        [DllImport("user32.dll")]
+        public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+        public static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+        public static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+        public static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
+        public static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
+
+        public static long GetExStyle(IntPtr hWnd)
+        {
+            return IntPtr.Size == 8
+                ? GetWindowLongPtr64(hWnd, GWL_EXSTYLE).ToInt64()
+                : GetWindowLong32(hWnd, GWL_EXSTYLE);
+        }
+
+        public static void SetExStyle(IntPtr hWnd, long style)
+        {
+            if (IntPtr.Size == 8) SetWindowLongPtr64(hWnd, GWL_EXSTYLE, new IntPtr(style));
+            else SetWindowLong32(hWnd, GWL_EXSTYLE, (int)style);
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern int GetWindowTextW(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern int GetClassNameW(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+        [DllImport("user32.dll")]
+        public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
+
+        [DllImport("user32.dll")]
+        public static extern bool GetCursorPos(out POINT lpPoint);
+
+        [DllImport("user32.dll")]
+        public static extern int GetSystemMetrics(int nIndex);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+        [DllImport("user32.dll")]
+        public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr hmodWinEventProc,
+            WinEventProc lpfnWinEventProc, uint idProcess, uint idThread, uint dwFlags);
+
+        [DllImport("user32.dll")]
+        public static extern bool UnhookWinEvent(IntPtr hWinEventHook);
+
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute,
+            out RECT pvAttribute, int cbAttribute);
+
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute,
+            out int pvAttribute, int cbAttribute);
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct DWM_THUMBNAIL_PROPERTIES
+        {
+            public int dwFlags;
+            public RECT rcDestination;
+            public RECT rcSource;
+            public byte opacity;
+            public bool fVisible;
+            public bool fSourceClientAreaOnly;
+        }
+
+        public const int DWM_TNP_RECTDESTINATION = 0x00000001;
+        public const int DWM_TNP_OPACITY = 0x00000004;
+        public const int DWM_TNP_VISIBLE = 0x00000008;
+        public const int DWM_TNP_SOURCECLIENTAREAONLY = 0x00000010;
+
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmRegisterThumbnail(IntPtr hwndDestination, IntPtr hwndSource,
+            out IntPtr phThumbnailId);
+
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmUnregisterThumbnail(IntPtr hThumbnailId);
+
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmUpdateThumbnailProperties(IntPtr hThumbnailId,
+            ref DWM_THUMBNAIL_PROPERTIES ptnProperties);
+
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmQueryThumbnailSourceSize(IntPtr hThumbnailId, out POINT pSize);
+
+        // ---- helpers ----
+
+        public static string GetTitle(IntPtr hWnd)
+        {
+            var sb = new StringBuilder(512);
+            GetWindowTextW(hWnd, sb, sb.Capacity);
+            return sb.ToString();
+        }
+
+        public static string GetClassName(IntPtr hWnd)
+        {
+            var sb = new StringBuilder(256);
+            GetClassNameW(hWnd, sb, sb.Capacity);
+            return sb.ToString();
+        }
+
+        public static uint GetProcessId(IntPtr hWnd)
+        {
+            uint pid;
+            GetWindowThreadProcessId(hWnd, out pid);
+            return pid;
+        }
+
+        private static readonly Dictionary<uint, string> ProcessNameCache =
+            new Dictionary<uint, string>();
+
+        public static string GetProcessName(IntPtr hWnd)
+        {
+            uint pid = GetProcessId(hWnd);
+            if (pid == 0) return "";
+            string cached;
+            lock (ProcessNameCache)
+            {
+                if (ProcessNameCache.TryGetValue(pid, out cached)) return cached;
+            }
+            string name = "";
+            try
+            {
+                using (var p = Process.GetProcessById((int)pid))
+                    name = p.ProcessName;
+            }
+            catch { }
+            lock (ProcessNameCache)
+            {
+                if (ProcessNameCache.Count > 512) ProcessNameCache.Clear();
+                ProcessNameCache[pid] = name;
+            }
+            return name;
+        }
+
+        public static RECT GetFrameBounds(IntPtr hWnd)
+        {
+            RECT r;
+            int hr = DwmGetWindowAttribute(hWnd, DWMWA_EXTENDED_FRAME_BOUNDS, out r,
+                Marshal.SizeOf(typeof(RECT)));
+            if (hr != 0 || r.Width <= 0 || r.Height <= 0)
+                GetWindowRect(hWnd, out r);
+            return r;
+        }
+
+        public static bool IsCloaked(IntPtr hWnd)
+        {
+            int cloaked;
+            int hr = DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, out cloaked, sizeof(int));
+            return hr == 0 && cloaked != 0;
+        }
+
+        public static bool IsTopmost(IntPtr hWnd)
+        {
+            return (GetExStyle(hWnd) & WS_EX_TOPMOST) != 0;
+        }
+
+        private static readonly HashSet<string> ShellClasses = new HashSet<string>(
+            StringComparer.OrdinalIgnoreCase)
+        {
+            "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd",
+            "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland",
+            "Windows.UI.Core.CoreWindow", "ApplicationFrameWindow",
+            "#32768", "tooltips_class32", "MSCTFIME UI", "IME", "Default IME",
+            "TaskListThumbnailWnd", "MultitaskingViewFrame", "XamlExplorerHostIslandWindow",
+            "ForegroundStaging", "Shell_CharmWindow", "NativeHWNDHost"
+        };
+
+        /// <summary>
+        /// 窓が固定対象として妥当か。ownPid の窓、シェル窓、cloaked、不可視を除外。
+        /// ApplicationFrameWindow は UWP の外枠なので中身(CoreWindow)ではなく
+        /// 外枠自体が対象になるべきだが、タイトル/プロセス名が取れないため除外し、
+        /// 代わりに IsPinnableUwpFrame で別途判定する。
+        /// </summary>
+        public static bool IsPinnable(IntPtr hWnd, uint ownPid)
+        {
+            if (hWnd == IntPtr.Zero || !IsWindow(hWnd)) return false;
+            if (!IsWindowVisible(hWnd) || IsIconic(hWnd)) return false;
+            if (GetProcessId(hWnd) == ownPid) return false;
+            if (IsCloaked(hWnd)) return false;
+            string cls = GetClassName(hWnd);
+            if (cls == "ApplicationFrameWindow")
+            {
+                // UWP 外枠: タイトルがあれば対象にする
+                return GetTitle(hWnd).Length > 0;
+            }
+            if (ShellClasses.Contains(cls)) return false;
+            RECT r = GetFrameBounds(hWnd);
+            if (r.Width < 40 || r.Height < 30) return false;
+            return true;
+        }
+
+        /// <summary>指定した物理座標にある最前面の固定可能窓を返す(Z順)。</summary>
+        public static IntPtr WindowAtPoint(int x, int y, uint ownPid)
+        {
+            IntPtr found = IntPtr.Zero;
+            EnumWindows((hWnd, l) =>
+            {
+                if (!IsPinnable(hWnd, ownPid)) return true;
+                RECT r = GetFrameBounds(hWnd);
+                if (r.Contains(x, y))
+                {
+                    found = hWnd;
+                    return false;
+                }
+                return true;
+            }, IntPtr.Zero);
+            return found;
+        }
+
+        public static List<IntPtr> AllPinnableWindows(uint ownPid)
+        {
+            var list = new List<IntPtr>();
+            EnumWindows((hWnd, l) =>
+            {
+                if (IsPinnable(hWnd, ownPid)) list.Add(hWnd);
+                return true;
+            }, IntPtr.Zero);
+            return list;
+        }
+    }
+}
