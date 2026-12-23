@@ -1,3 +1,4 @@
+using System;
 using System.Windows;
 using System.Windows.Media;
 using Microsoft.Win32;
@@ -10,8 +11,45 @@ namespace PickPin
     {
         public static bool IsDark { get; private set; }
 
+        /// <summary>Windows 自体のテーマ(AppsUseLightTheme)。アプリのテーマ設定とは別に、
+        /// 他の窓の上に描く枠の色はこちらで決める(背景になる窓の明暗に合わせるため)。</summary>
+        public static bool WindowsIsDark { get; private set; }
+
+        /// <summary>Windows テーマが実行中に変わったとき。</summary>
+        public static event Action WindowsThemeChanged;
+
         public static Color Accent { get { return IsDark ? C("#2DD4BF") : C("#0F766E"); } }
         public static Color AccentDeep { get { return C("#0F766E"); } }
+
+        // 枠・ラベルの色は Windows テーマ基準。ライトでは濃い青緑/橙、
+        // ダークでは明るい青緑/橙にして、どちらの背景でも見えるようにする。
+        public static Color BorderAccent
+        {
+            get { return WindowsIsDark ? C("#2DD4BF") : C("#0F766E"); }
+        }
+        public static Color BorderPinnedAccent
+        {
+            get { return WindowsIsDark ? C("#FB923C") : C("#EA580C"); }
+        }
+        public static Color BorderLabelBg
+        {
+            get { return WindowsIsDark ? C("#115E59") : C("#0F766E"); }
+        }
+        public static Color BorderPinnedLabelBg
+        {
+            get { return WindowsIsDark ? C("#9A3412") : C("#C2410C"); }
+        }
+
+        /// <summary>Windows テーマを読み直し、変わっていたら通知する。</summary>
+        public static bool RefreshWindowsTheme()
+        {
+            bool dark = SystemIsDark();
+            if (dark == WindowsIsDark) return false;
+            WindowsIsDark = dark;
+            var handler = WindowsThemeChanged;
+            if (handler != null) handler();
+            return true;
+        }
 
         private static Color C(string hex)
         {
@@ -45,7 +83,8 @@ namespace PickPin
 
         public static void Apply(ThemeMode mode)
         {
-            IsDark = mode == ThemeMode.Dark || (mode == ThemeMode.Auto && SystemIsDark());
+            WindowsIsDark = SystemIsDark();
+            IsDark = mode == ThemeMode.Dark || (mode == ThemeMode.Auto && WindowsIsDark);
             var r = Application.Current.Resources;
             if (IsDark)
             {

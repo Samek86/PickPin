@@ -53,7 +53,7 @@ namespace PickPin
             _canvas = new Canvas();
             Content = _canvas;
 
-            var accent = Theme.Accent;
+            var accent = Theme.BorderAccent;
             _glow = new Rectangle
             {
                 Stroke = new SolidColorBrush(accent),
@@ -113,7 +113,7 @@ namespace PickPin
             labelStack.Children.Add(_labelSub);
             _label = new Border
             {
-                Background = new SolidColorBrush(Theme.AccentDeep),
+                Background = new SolidColorBrush(Theme.BorderLabelBg),
                 CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(10, 6, 10, 7),
                 Child = labelStack,
@@ -147,6 +147,9 @@ namespace PickPin
             KeyDown += (s, e) => { if (e.Key == Key.Escape) Finish(); };
             Deactivated += (s, e) => Finish();
             Loaded += OnLoaded;
+            // 選択中に Windows テーマが変わったら枠・ラベルの色を付け直す
+            Theme.WindowsThemeChanged += OnWindowsThemeChanged;
+            Closed += (s, e) => Theme.WindowsThemeChanged -= OnWindowsThemeChanged;
         }
 
         private static Cursor LoadPinCursor()
@@ -194,6 +197,11 @@ namespace PickPin
             return new Point((x - _virtX) / _scaleX, (y - _virtY) / _scaleY);
         }
 
+        private void OnWindowsThemeChanged()
+        {
+            Dispatcher.BeginInvoke(new Action(UpdateTarget));
+        }
+
         private void OnMouseMove(object sender, MouseEventArgs e)
         {
             UpdateTarget();
@@ -221,8 +229,8 @@ namespace PickPin
             double h = rect.Height / _scaleY;
 
             var color = _targetPinned
-                ? (Color)ColorConverter.ConvertFromString("#F59E0B")
-                : Theme.Accent;
+                ? Theme.BorderPinnedAccent
+                : Theme.BorderAccent;
             _glow.Stroke = new SolidColorBrush(color);
             _glowOuter.Stroke = new SolidColorBrush(
                 Color.FromArgb(130, color.R, color.G, color.B));
@@ -246,9 +254,7 @@ namespace PickPin
                 ? proc + "　·　固定中 — クリックで解除"
                 : proc + "　·　クリックで最前面に固定";
             _label.Background = new SolidColorBrush(
-                _targetPinned
-                    ? (Color)ColorConverter.ConvertFromString("#B45309")
-                    : Theme.AccentDeep);
+                _targetPinned ? Theme.BorderPinnedLabelBg : Theme.BorderLabelBg);
             _label.Visibility = Visibility.Visible;
             _label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             double labelW = _label.DesiredSize.Width;

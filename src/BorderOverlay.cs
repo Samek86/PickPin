@@ -28,10 +28,9 @@ namespace PickPin
             Focusable = false;
             ShowActivated = false;
 
-            var accent = Theme.Accent;
             _border = new Border
             {
-                BorderBrush = new SolidColorBrush(accent),
+                BorderBrush = new SolidColorBrush(Theme.BorderAccent),
                 BorderThickness = new Thickness(2),
                 // 実際の半径は UpdatePosition で OS/窓ごとに決める
                 // (Windows 10 は直角、Windows 11 は DWM の角丸に合わせる)
@@ -39,6 +38,12 @@ namespace PickPin
             };
             Content = _border;
             SourceInitialized += OnSourceInitialized;
+        }
+
+        /// <summary>Windows テーマに合わせて枠色を付け直す。</summary>
+        public void RefreshColor()
+        {
+            _border.BorderBrush = new SolidColorBrush(Theme.BorderAccent);
         }
 
         private void OnSourceInitialized(object sender, EventArgs e)
@@ -100,9 +105,18 @@ namespace PickPin
             _settings = settings;
             _pins.Changed += Sync;
             _pins.LocationChanged += OnLocationChanged;
+            Theme.WindowsThemeChanged += OnWindowsThemeChanged;
             _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
             _timer.Tick += (s, e) => UpdateAll();
             _timer.Start();
+        }
+
+        private void OnWindowsThemeChanged()
+        {
+            Application.Current.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                foreach (var ov in _overlays.Values) ov.RefreshColor();
+            }));
         }
 
         private void OnLocationChanged(IntPtr hwnd)
@@ -148,6 +162,7 @@ namespace PickPin
 
         public void Dispose()
         {
+            Theme.WindowsThemeChanged -= OnWindowsThemeChanged;
             if (_timer != null) _timer.Stop();
             foreach (var ov in _overlays.Values) ov.Close();
             _overlays.Clear();

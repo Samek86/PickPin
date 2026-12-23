@@ -6,6 +6,8 @@ using System.Reflection;
 using System.Threading;
 using System.Windows;
 using System.Windows.Forms;
+using System.Windows.Threading;
+using Microsoft.Win32;
 using Application = System.Windows.Application;
 
 namespace PickPin
@@ -27,6 +29,7 @@ namespace PickPin
         private NotifyIcon _tray;
         private Mutex _mutex;
         private EventWaitHandle _showEvent;
+        private DispatcherTimer _themeTimer;
 
         [STAThread]
         public static void Main(string[] args)
@@ -57,6 +60,7 @@ namespace PickPin
 
             _settings = Settings.Load();
             Theme.Apply(_settings.ThemeModeValue);
+            SetupThemeWatch();
 
             _pins = new PinManager(_settings);
             _pins.Pinned += info =>
@@ -98,6 +102,30 @@ namespace PickPin
             bool startInTray = _settings.StartInTray ||
                 Array.IndexOf(e.Args, "--tray") >= 0;
             if (!startInTray) ShowMain();
+        }
+
+        /// <summary>実行中の Windows テーマ変更を検知する。
+        /// 設定画面からの変更は UserPreferenceChanged で即時、
+        /// レジストリだけ変わる経路も 1 秒間隔の確認で拾う。
+        /// 枠の色は Theme.WindowsThemeChanged 経由で付け替わり、
+        /// アプリテーマが Auto ならメイン UI も追従する。</summary>
+        private void SetupThemeWatch()
+        {
+            Theme.WindowsThemeChanged += () =>
+            {
+                if (_settings.ThemeModeValue == ThemeMode.Auto)
+                    Dispatcher.BeginInvoke(new Action(
+                        () => Theme.Apply(ThemeMode.Auto)));
+            };
+            SystemEvents.UserPreferenceChanged += (s, e) =>
+                Dispatcher.BeginInvoke(new Action(
+                    () => Theme.RefreshWindowsTheme()));
+            _themeTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(1)
+            };
+            _themeTimer.Tick += (s, e) => Theme.RefreshWindowsTheme();
+            _themeTimer.Start();
         }
 
         private void SetupSingleInstanceSignal()
