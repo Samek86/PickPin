@@ -12,6 +12,7 @@ namespace PickPin
     internal class BorderOverlay : Window
     {
         private readonly IntPtr _target;
+        private readonly Border _border;
         private IntPtr _hwnd;
 
         public BorderOverlay(IntPtr target)
@@ -28,13 +29,15 @@ namespace PickPin
             ShowActivated = false;
 
             var accent = Theme.Accent;
-            Content = new Border
+            _border = new Border
             {
-                BorderBrush = new SolidColorBrush(
-                    Color.FromArgb(200, accent.R, accent.G, accent.B)),
+                BorderBrush = new SolidColorBrush(accent),
                 BorderThickness = new Thickness(2),
-                CornerRadius = new CornerRadius(9)
+                // 実際の半径は UpdatePosition で OS/窓ごとに決める
+                // (Windows 10 は直角、Windows 11 は DWM の角丸に合わせる)
+                CornerRadius = new CornerRadius(0)
             };
+            Content = _border;
             SourceInitialized += OnSourceInitialized;
         }
 
@@ -61,8 +64,24 @@ namespace PickPin
                 return;
             }
             var r = Native.GetFrameBounds(_target);
+            // 枠は窓の外側に描き、内側の縁が窓の外形に隙間なく接する。
+            // 拡張量(物理px)と枠の太さ(DIP換算)を一致させることで、
+            // どの DPI スケールでも内縁がちょうど窓の縁に合う。
+            uint dpi = Native.GetDpiForWindow(_hwnd);
+            if (dpi == 0) dpi = Native.GetDpiForWindow(_target);
+            double scale = dpi == 0 ? 1.0 : dpi / 96.0;
+            int expand = Math.Max(2, (int)Math.Round(2 * scale));
+            _border.BorderThickness = new Thickness(expand / scale);
+            // 外側の角半径 = 窓の角半径 + 枠の太さ。Windows 10 は 0+太さ
+            // ではなく直角にするため、窓半径 0 のときは半径 0 のまま。
+            double winRadiusPx = Native.GetCornerRadiusPx(_target);
+            double outerRadiusDip = winRadiusPx <= 0
+                ? 0
+                : (winRadiusPx + expand) / scale;
+            _border.CornerRadius = new CornerRadius(outerRadiusDip);
             Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST,
-                r.Left - 2, r.Top - 2, r.Width + 4, r.Height + 4,
+                r.Left - expand, r.Top - expand,
+                r.Width + expand * 2, r.Height + expand * 2,
                 Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
         }
     }

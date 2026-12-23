@@ -27,6 +27,13 @@ namespace PickPin
 
         public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
         public const int DWMWA_CLOAKED = 14;
+        public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+
+        // DWM_WINDOW_CORNER_PREFERENCE
+        public const int DWMWCP_DEFAULT = 0;
+        public const int DWMWCP_DONOTROUND = 1;
+        public const int DWMWCP_ROUND = 2;
+        public const int DWMWCP_ROUNDSMALL = 3;
 
         public const int SM_XVIRTUALSCREEN = 76;
         public const int SM_YVIRTUALSCREEN = 77;
@@ -190,6 +197,99 @@ namespace PickPin
 
         [DllImport("dwmapi.dll")]
         public static extern int DwmQueryThumbnailSourceSize(IntPtr hThumbnailId, out POINT pSize);
+
+        [DllImport("user32.dll")]
+        public static extern uint GetDpiForWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint dwFlags);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        public struct MONITORINFOEX
+        {
+            public int cbSize;
+            public RECT rcMonitor;
+            public RECT rcWork;
+            public uint dwFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string szDevice;
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern bool GetMonitorInfoW(IntPtr hMonitor, ref MONITORINFOEX lpmi);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct RTL_OSVERSIONINFOW
+        {
+            public uint dwOSVersionInfoSize;
+            public uint dwMajorVersion;
+            public uint dwMinorVersion;
+            public uint dwBuildNumber;
+            public uint dwPlatformId;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+            public string szCSDVersion;
+        }
+
+        [DllImport("ntdll.dll")]
+        private static extern int RtlGetVersion(ref RTL_OSVERSIONINFOW lpVersionInformation);
+
+        private static int _osBuild = -1;
+
+        /// <summary>実際の OS ビルド番号。マニフェストの supportedOS 宣言に
+        /// 左右されないよう RtlGetVersion で取る。</summary>
+        public static int OsBuild
+        {
+            get
+            {
+                if (_osBuild < 0)
+                {
+                    var info = new RTL_OSVERSIONINFOW();
+                    info.dwOSVersionInfoSize = (uint)Marshal.SizeOf(typeof(RTL_OSVERSIONINFOW));
+                    _osBuild = RtlGetVersion(ref info) == 0
+                        ? (int)info.dwBuildNumber
+                        : 0;
+                }
+                return _osBuild;
+            }
+        }
+
+        public static bool IsWindows11OrLater { get { return OsBuild >= 22000; } }
+
+        /// <summary>窓がモニター全体を覆っている(フルスクリーン)か。</summary>
+        public static bool IsFullScreen(IntPtr hWnd)
+        {
+            IntPtr mon = MonitorFromWindow(hWnd, 2); // MONITOR_DEFAULTTONEAREST
+            if (mon == IntPtr.Zero) return false;
+            var mi = new MONITORINFOEX();
+            mi.cbSize = Marshal.SizeOf(typeof(MONITORINFOEX));
+            if (!GetMonitorInfoW(mon, ref mi)) return false;
+            RECT r = GetFrameBounds(hWnd);
+            return r.Left <= mi.rcMonitor.Left && r.Top <= mi.rcMonitor.Top &&
+                   r.Right >= mi.rcMonitor.Right && r.Bottom >= mi.rcMonitor.Bottom;
+        }
+
+        /// <summary>
+        /// 対象窓の見た目上の角丸半径(物理px)。
+        /// Windows 10 は窓の角が直角なので 0。Windows 11 は
+        /// DWMWA_WINDOW_CORNER_PREFERENCE に従い、最大化/フルスクリーン/
+        /// DONOTROUND は 0、ROUNDSMALL は約4px、ROUND/既定は約8px
+        /// (いずれも 100% DPI 基準で窓の DPI にスケール)。
+        /// </summary>
+        public static double GetCornerRadiusPx(IntPtr hWnd)
+        {
+            if (!IsWindows11OrLater) return 0;
+            if (IsZoomed(hWnd) || IsFullScreen(hWnd)) return 0;
+            int pref;
+            int hr = DwmGetWindowAttribute(hWnd, DWMWA_WINDOW_CORNER_PREFERENCE,
+                out pref, sizeof(int));
+            double baseRadius;
+            if (hr == 0 && pref == DWMWCP_DONOTROUND) return 0;
+            else if (hr == 0 && pref == DWMWCP_ROUNDSMALL) baseRadius = 4;
+            else baseRadius = 8; // ROUND / DEFAULT / 取得失敗
+            uint dpi = GetDpiForWindow(hWnd);
+            if (dpi == 0) dpi = 96;
+            return baseRadius * dpi / 96.0;
+        }
 
         // ---- helpers ----
 

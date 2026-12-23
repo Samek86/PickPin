@@ -58,8 +58,8 @@ namespace PickPin
             {
                 Stroke = new SolidColorBrush(accent),
                 StrokeThickness = 3.5,
-                RadiusX = 10,
-                RadiusY = 10,
+                RadiusX = 0,
+                RadiusY = 0,
                 Fill = new SolidColorBrush(Color.FromArgb(28, accent.R, accent.G, accent.B)),
                 Effect = new DropShadowEffect
                 {
@@ -76,8 +76,8 @@ namespace PickPin
                 Stroke = new SolidColorBrush(
                     Color.FromArgb(120, accent.R, accent.G, accent.B)),
                 StrokeThickness = 11,
-                RadiusX = 13,
-                RadiusY = 13,
+                RadiusX = 0,
+                RadiusY = 0,
                 Visibility = Visibility.Collapsed,
                 IsHitTestVisible = false,
                 Effect = new BlurEffect { Radius = 16 }
@@ -86,8 +86,8 @@ namespace PickPin
             {
                 Stroke = Brushes.White,
                 StrokeThickness = 1.2,
-                RadiusX = 10,
-                RadiusY = 10,
+                RadiusX = 0,
+                RadiusY = 0,
                 Visibility = Visibility.Collapsed,
                 IsHitTestVisible = false
             };
@@ -229,14 +229,15 @@ namespace PickPin
             _glow.Fill = new SolidColorBrush(Color.FromArgb(28, color.R, color.G, color.B));
             ((DropShadowEffect)_glow.Effect).Color = color;
 
-            foreach (var r in new[] { _glowOuter, _glow, _frame })
-            {
-                Canvas.SetLeft(r, tl.X - 2);
-                Canvas.SetTop(r, tl.Y - 2);
-                r.Width = w + 4;
-                r.Height = h + 4;
-                r.Visibility = Visibility.Visible;
-            }
+            // 枠の内側の縁が窓の外形に隙間なく接するよう、
+            // 各 Rectangle のパス(ストローク中心線)を太さの半分だけ
+            // 窓の外へずらす。角半径は中心線基準で窓半径+ずれ量。
+            // Windows 10 は窓が直角なので半径 0、Windows 11 は
+            // DWM の角丸(DONOTROUND/最大化/フルスクリーンは 0)に合わせる。
+            double winRadius = Native.GetCornerRadiusPx(found) / _scaleX;
+            PlaceFrame(_glowOuter, tl, w, h, winRadius);
+            PlaceFrame(_glow, tl, w, h, winRadius);
+            PlaceFrame(_frame, tl, w, h, winRadius);
 
             string title = Native.GetTitle(found);
             string proc = Native.GetProcessName(found);
@@ -257,6 +258,20 @@ namespace PickPin
             if (ly < 8) ly = tl.Y + 10; // 上に入らなければ窓の内側上部へ
             Canvas.SetLeft(_label, lx);
             Canvas.SetTop(_label, ly);
+        }
+
+        private static void PlaceFrame(Rectangle r, Point tl, double w, double h,
+            double winRadius)
+        {
+            double offset = r.StrokeThickness / 2;
+            Canvas.SetLeft(r, tl.X - offset);
+            Canvas.SetTop(r, tl.Y - offset);
+            r.Width = w + offset * 2;
+            r.Height = h + offset * 2;
+            double radius = winRadius <= 0 ? 0 : winRadius + offset;
+            r.RadiusX = radius;
+            r.RadiusY = radius;
+            r.Visibility = Visibility.Visible;
         }
 
         private void OnLeftDown(object sender, MouseButtonEventArgs e)
