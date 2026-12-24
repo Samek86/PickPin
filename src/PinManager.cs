@@ -12,7 +12,12 @@ namespace PickPin
         public string ProcessName;
     }
 
-    public enum ToggleResult { Pinned, Unpinned, Excluded, Failed, Invalid }
+    public enum ToggleResult
+    {
+        Pinned, Unpinned, Excluded, Failed, Invalid,
+        /// <summary>対象が管理者権限の窓で、通常権限では固定できなかった。</summary>
+        FailedElevated
+    }
 
     /// <summary>固定状態の管理。SetWindowPos による最前面化、自動固定ルール、
     /// 閉じられた窓の自動除去を担当する。</summary>
@@ -152,7 +157,13 @@ namespace PickPin
             }
             string proc = Native.GetProcessName(hWnd);
             if (_settings.IsExcluded(proc)) return ToggleResult.Excluded;
-            return Pin(hWnd, silent: false) ? ToggleResult.Pinned : ToggleResult.Failed;
+            if (Pin(hWnd, silent: false)) return ToggleResult.Pinned;
+            // 権限が原因と判断できるときだけ区別する(通常の失敗では
+            // 管理者モードへの切り替えを促さない)。
+            if (!Elevation.IsElevated &&
+                Native.IsElevatedWindow(hWnd) == true)
+                return ToggleResult.FailedElevated;
+            return ToggleResult.Failed;
         }
 
         public bool Pin(IntPtr hWnd, bool silent)

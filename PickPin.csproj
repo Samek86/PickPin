@@ -39,6 +39,8 @@
     <Compile Include="src\App.cs" />
     <Compile Include="src\AssemblyInfo.cs" />
     <Compile Include="src\BorderOverlay.cs" />
+    <Compile Include="src\Elevation.cs" />
+    <Compile Include="src\ElevationPromptWindow.cs" />
     <Compile Include="src\Hotkeys.cs" />
     <Compile Include="src\MainWindow.cs" />
     <Compile Include="src\Native.cs" />

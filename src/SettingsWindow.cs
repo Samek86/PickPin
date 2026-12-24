@@ -98,6 +98,9 @@ namespace PickPin
             layout.Children.Add(CheckRow("起動時はタスクトレイに常駐する",
                 _settings.StartInTray, v => { _settings.StartInTray = v; Save(); }));
 
+            layout.Children.Add(SectionTitle("管理者権限"));
+            AddAdminSection(layout);
+
             layout.Children.Add(SectionTitle("常に固定するアプリ"));
             layout.Children.Add(Hint(
                 "ここにあるアプリの窓は、開いたときに自動で最前面に固定されます。" +
@@ -139,6 +142,99 @@ namespace PickPin
         private void Save()
         {
             _settings.Save();
+        }
+
+        private bool _revertingElevatedToggle;
+
+        /// <summary>現在の権限表示、管理者権限での再起動、
+        /// 管理者自動開始(タスクスケジューラ)のトグル。</summary>
+        private void AddAdminSection(StackPanel layout)
+        {
+            bool elevated = Elevation.IsElevated;
+
+            var card = Ui.Card();
+            card.Margin = new Thickness(0, 0, 0, 6);
+            card.Padding = new Thickness(12, 9, 12, 9);
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(1, GridUnitType.Star)
+            });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var label = Ui.Text("現在の権限", 12.5, "Text");
+            label.VerticalAlignment = VerticalAlignment.Center;
+            grid.Children.Add(label);
+            var badge = Ui.Badge(elevated ? "管理者" : "通常");
+            badge.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(badge, 1);
+            grid.Children.Add(badge);
+            card.Child = grid;
+            layout.Children.Add(card);
+
+            if (!elevated)
+            {
+                layout.Children.Add(Hint(
+                    "管理者権限で実行されているウィンドウは、通常権限では" +
+                    "固定できません。管理者モードに切り替えると固定できます。"));
+                var restartBtn = Ui.Button("管理者権限で再起動",
+                    "AccentGradient", "OnAccent", 12.5,
+                    new Thickness(0, 8, 0, 8));
+                restartBtn.Foreground = Brushes.White;
+                restartBtn.Margin = new Thickness(0, 0, 0, 6);
+                restartBtn.Click += (s, e) => App.Current.RestartElevated();
+                layout.Children.Add(restartBtn);
+            }
+
+            // 管理者自動開始トグル。初期値はタスクの実在で判定する。
+            var toggleCard = Ui.Card();
+            toggleCard.Margin = new Thickness(0, 0, 0, 6);
+            toggleCard.Padding = new Thickness(12, 9, 12, 9);
+            var toggleGrid = new Grid();
+            toggleGrid.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(1, GridUnitType.Star)
+            });
+            toggleGrid.ColumnDefinitions.Add(
+                new ColumnDefinition { Width = GridLength.Auto });
+            var toggleLabel = Ui.Text(
+                "Windows起動時に管理者権限で自動開始する", 12.5, "Text");
+            toggleLabel.TextWrapping = TextWrapping.Wrap;
+            toggleLabel.TextTrimming = TextTrimming.None;
+            toggleLabel.VerticalAlignment = VerticalAlignment.Center;
+            toggleGrid.Children.Add(toggleLabel);
+            var check = new CheckBox
+            {
+                IsChecked = Elevation.TaskExists(),
+                VerticalAlignment = VerticalAlignment.Center,
+                Cursor = System.Windows.Input.Cursors.Hand,
+                Margin = new Thickness(10, 0, 0, 0)
+            };
+            check.Checked += (s, e) => OnElevatedToggle(check, true);
+            check.Unchecked += (s, e) => OnElevatedToggle(check, false);
+            Grid.SetColumn(check, 1);
+            toggleGrid.Children.Add(check);
+            toggleCard.Child = toggleGrid;
+            toggleCard.MouseLeftButtonUp += (s, e) =>
+            {
+                if (!(e.OriginalSource is CheckBox))
+                    check.IsChecked = !(check.IsChecked ?? false);
+            };
+            layout.Children.Add(toggleCard);
+            layout.Children.Add(Hint(
+                "一度だけ管理者権限が必要で、以降はUACなしで起動します。" +
+                "通常の自動開始より優先されます。"));
+        }
+
+        private void OnElevatedToggle(CheckBox check, bool enable)
+        {
+            if (_revertingElevatedToggle) return;
+            if (!App.Current.SetElevatedAutoStart(enable))
+            {
+                // UAC キャンセル等: トグルを元の状態に戻す
+                _revertingElevatedToggle = true;
+                check.IsChecked = !enable;
+                _revertingElevatedToggle = false;
+            }
         }
 
         private TextBlock SectionTitle(string text)

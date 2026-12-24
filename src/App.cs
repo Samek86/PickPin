@@ -32,13 +32,29 @@ namespace PickPin
         private DispatcherTimer _themeTimer;
         private DispatcherTimer _topmostTimer;
         private bool _trayMenuOpen;
+        private bool _elevatedPromptShown;
+        private bool _mainVisibleBeforePicker;
 
         [STAThread]
         public static void Main(string[] args)
         {
+            bool elevatedRestart =
+                Array.IndexOf(args, "--elevated-restart") >= 0;
             bool created;
-            var mutex = new Mutex(true, "PickPin.SingleInstance", out created);
-            if (!created)
+            var mutex = new Mutex(false, "PickPin.SingleInstance", out created);
+            bool acquired = false;
+            if (created)
+            {
+                acquired = mutex.WaitOne(0);
+            }
+            else if (elevatedRestart)
+            {
+                // 昇格再起動: 旧インスタンスが終了してミューテックスを
+                // 解放するまで待つ(単一インスタンスと衝突させない)。
+                try { acquired = mutex.WaitOne(15000); }
+                catch (AbandonedMutexException) { acquired = true; }
+            }
+            if (!acquired)
             {
                 // 既に起動中: メイン画面を表示させて終了
                 try
@@ -64,6 +80,47 @@ namespace PickPin
             Theme.Apply(_settings.ThemeModeValue);
             SetupThemeWatch();
 
+            // 昇格再起動に付いてきた「管理者自動開始の設定」指示を処理する。
+            // タスクの登録/削除は管理者権限が要るので、昇格後の
+            // このインスタンスで実行し、そのまま管理者モードで動き続ける。
+            string setupToast = null;
+            bool setupToastError = false;
+            foreach (string arg in e.Args)
+            {
+                if (!arg.StartsWith("--setup-elevated-autostart=")) continue;
+                bool enable = arg.EndsWith("=on");
+                if (Elevation.IsElevated &&
+                    Elevation.ApplyElevatedAutoStartTask(enable))
+                {
+                    _settings.ElevatedAutoStart = enable;
+                    _settings.Save();
+                    _settings.ApplyAutoStart();
+                    setupToast = enable
+                        ? "Windows起動時に管理者権限で自動開始するようにしました"
+                        : "管理者権限での自動開始を無効にしました";
+                }
+                else
+                {
+                    setupToast = "管理者権限での自動開始を設定できませんでした";
+                    setupToastError = true;
+                }
+            }
+            if (setupToast == null && !_settings.ElevatedAutoStart &&
+                Elevation.TaskExists())
+            {
+                // タスクが実在すれば設定にも反映し、二重起動を防ぐ
+                _settings.ElevatedAutoStart = true;
+                _settings.Save();
+            }
+            if (setupToast == null && _settings.ElevatedAutoStart)
+            {
+                // 管理者で起動したときはタスクの exe パスを追従させ、
+                // Run キーとの二重起動を防ぐ。
+                if (Elevation.IsElevated)
+                    Elevation.ApplyElevatedAutoStartTask(true);
+                _settings.ApplyAutoStart();
+            }
+
             _pins = new PinManager(_settings);
             _pins.Pinned += info =>
             {
@@ -76,6 +133,19 @@ namespace PickPin
                 ShowToast("固定を解除しました：" + info.Title);
             };
             _pins.Start();
+
+            // 昇格再起動前の固定状態を引き継ぐ
+            foreach (string arg in e.Args)
+            {
+                if (!arg.StartsWith("--restore-pins=")) continue;
+                foreach (string part in
+                    arg.Substring("--restore-pins=".Length).Split(','))
+                {
+                    long hwndValue;
+                    if (long.TryParse(part, out hwndValue) && hwndValue != 0)
+                        _pins.Pin(new IntPtr(hwndValue), silent: true);
+                }
+            }
 
             _borders = new BorderManager(_pins, _settings);
             _borders.Sync();
@@ -105,6 +175,10 @@ namespace PickPin
             bool startInTray = _settings.StartInTray ||
                 Array.IndexOf(e.Args, "--tray") >= 0;
             if (!startInTray) ShowMain();
+            if (Array.IndexOf(e.Args, "--settings") >= 0)
+                OpenSettings(_main);
+            if (setupToast != null)
+                ShowToast(setupToast, isError: setupToastError);
         }
 
         /// <summary>実行中の Windows テーマ変更を検知する。
@@ -199,6 +273,9 @@ namespace PickPin
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("すべて解除", null, (s, e) => _pins.UnpinAll());
             menu.Items.Add("設定", null, (s, e) => OpenSettings(_main));
+            if (!Elevation.IsElevated)
+                menu.Items.Add("管理者権限で再起動", null,
+                    (s, e) => RestartElevated());
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("終了", null, (s, e) => ExitApp());
             // メニュー表示中は最前面への再挿入を止め、メニューを覆わない
@@ -235,7 +312,9 @@ namespace PickPin
         public void StartPicker()
         {
             if (_picker != null) return;
+            _elevatedPromptShown = false;
             bool mainWasVisible = _main != null && _main.IsVisible;
+            _mainVisibleBeforePicker = mainWasVisible;
             if (mainWasVisible) _main.Hide();
 
             _picker = new PickerWindow(_pins, _settings);
@@ -257,9 +336,9 @@ namespace PickPin
             var result = _pins.Toggle(fg);
             if (result == ToggleResult.Excluded)
                 ShowToast("除外リストのアプリのため固定できません", isError: true);
-            else if (result == ToggleResult.Failed)
-                ShowToast("固定できませんでした（管理者権限のウィンドウかもしれません）",
-                    isError: true);
+            else if (result == ToggleResult.Failed ||
+                     result == ToggleResult.FailedElevated)
+                OnPinFailed(result);
         }
 
         public void OpenSettings(Window owner)
@@ -284,6 +363,111 @@ namespace PickPin
         public void RefreshBorders()
         {
             if (_borders != null) _borders.Sync();
+        }
+
+        /// <summary>固定に失敗したときの案内。対象が管理者権限の窓だと
+        /// 判断できた場合だけ、管理者モードへの切り替えを確認する。
+        /// Shift+クリックの連続選択中は一度だけ聞く。</summary>
+        public void OnPinFailed(ToggleResult result)
+        {
+            if (result != ToggleResult.FailedElevated)
+            {
+                ShowToast("固定できませんでした", isError: true);
+                return;
+            }
+            if (_picker != null && _elevatedPromptShown) return;
+            _elevatedPromptShown = true;
+            var prompt = new ElevationPromptWindow();
+            prompt.ShowDialog();
+            if (prompt.Confirmed)
+                RestartElevated();
+        }
+
+        /// <summary>管理者権限で再起動する。メイン画面/トレイの状態、
+        /// 設定画面、固定中の窓を引き継ぐ。UAC をキャンセルされたら
+        /// そのまま通常権限で動き続ける。</summary>
+        public void RestartElevated()
+        {
+            if (!RestartElevatedCore(null, false))
+                ShowToast("管理者権限での再起動をキャンセルしました",
+                    isError: true);
+        }
+
+        private bool RestartElevatedCore(string extraArg, bool forceSettings)
+        {
+            if (Elevation.IsElevated) return false;
+            var args = new System.Collections.Generic.List<string>
+            {
+                "--elevated-restart"
+            };
+            bool mainVisible = _picker != null
+                ? _mainVisibleBeforePicker
+                : (_main != null && _main.IsVisible &&
+                   _main.WindowState != WindowState.Minimized);
+            if (!mainVisible) args.Add("--tray");
+            if (forceSettings || _settingsWindow != null)
+                args.Add("--settings");
+            var pinned = _pins.PinnedWindows;
+            if (pinned.Count > 0)
+            {
+                var hwnds = new System.Collections.Generic.List<string>();
+                foreach (var p in pinned) hwnds.Add(p.Hwnd.ToInt64().ToString());
+                args.Add("--restore-pins=" + string.Join(",", hwnds));
+            }
+            if (extraArg != null) args.Add(extraArg);
+
+            if (!Elevation.RestartElevated(string.Join(" ", args)))
+                return false;
+            ExitForRestart();
+            return true;
+        }
+
+        /// <summary>管理者自動開始のオン/オフ。タスク登録には管理者権限が
+        /// 要るので、通常権限では昇格再起動してそちらで設定し、
+        /// そのまま管理者モードで動き続ける。戻り値は「処理を引き受けたか」
+        /// (UAC キャンセル時は false で、設定画面はトグルを戻す)。</summary>
+        public bool SetElevatedAutoStart(bool enable)
+        {
+            if (Elevation.IsElevated)
+            {
+                if (!Elevation.ApplyElevatedAutoStartTask(enable))
+                {
+                    ShowToast("管理者権限での自動開始を設定できませんでした",
+                        isError: true);
+                    return false;
+                }
+                _settings.ElevatedAutoStart = enable;
+                _settings.Save();
+                _settings.ApplyAutoStart();
+                ShowToast(enable
+                    ? "Windows起動時に管理者権限で自動開始するようにしました"
+                    : "管理者権限での自動開始を無効にしました");
+                return true;
+            }
+            bool launched = RestartElevatedCore(
+                "--setup-elevated-autostart=" + (enable ? "on" : "off"),
+                forceSettings: true);
+            if (!launched)
+                ShowToast("管理者権限での再起動をキャンセルしました",
+                    isError: true);
+            return launched;
+        }
+
+        /// <summary>昇格再起動のための終了。固定は解除せず
+        /// (新しいインスタンスが引き継ぐ)、トレイ等だけ片付ける。</summary>
+        private void ExitForRestart()
+        {
+            IsExiting = true;
+            if (_tray != null)
+            {
+                _tray.Visible = false;
+                _tray.Dispose();
+            }
+            if (_hotkeys != null) _hotkeys.Dispose();
+            if (_borders != null) _borders.Dispose();
+            if (_pins != null) _pins.Dispose();
+            try { if (_mutex != null) _mutex.ReleaseMutex(); } catch { }
+            Shutdown();
         }
 
         public void ShowToast(string message, bool isError = false)
@@ -318,6 +502,7 @@ namespace PickPin
             if (_hotkeys != null) _hotkeys.Dispose();
             if (_borders != null) _borders.Dispose();
             if (_pins != null) _pins.Dispose();
+            try { if (_mutex != null) _mutex.ReleaseMutex(); } catch { }
             Shutdown();
         }
     }

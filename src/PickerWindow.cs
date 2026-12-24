@@ -289,10 +289,10 @@ namespace PickPin
             {
                 App.Current.ShowToast("除外リストのアプリのため固定できません", isError: true);
             }
-            else if (result == ToggleResult.Failed)
+            else if (result == ToggleResult.Failed ||
+                     result == ToggleResult.FailedElevated)
             {
-                App.Current.ShowToast("固定できませんでした（管理者権限のウィンドウかもしれません）",
-                    isError: true);
+                App.Current.OnPinFailed(result);
             }
             if (shift)
             {

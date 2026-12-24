@@ -202,6 +202,82 @@ namespace PickPin
         [DllImport("user32.dll")]
         public static extern uint GetDpiForWindow(IntPtr hWnd);
 
+        // ---- プロセスの整合性レベル(管理者権限判定) ----
+        private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        private const uint TOKEN_QUERY = 0x0008;
+        private const int TokenIntegrityLevel = 25;
+        private const int SECURITY_MANDATORY_HIGH_RID = 0x3000;
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint dwDesiredAccess,
+            bool bInheritHandle, uint dwProcessId);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool OpenProcessToken(IntPtr processHandle,
+            uint desiredAccess, out IntPtr tokenHandle);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool GetTokenInformation(IntPtr tokenHandle,
+            int tokenInformationClass, IntPtr tokenInformation,
+            int tokenInformationLength, out int returnLength);
+
+        [DllImport("advapi32.dll")]
+        private static extern IntPtr GetSidSubAuthority(IntPtr sid, uint index);
+
+        [DllImport("advapi32.dll")]
+        private static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
+
+        [DllImport("kernel32.dll")]
+        private static extern bool CloseHandle(IntPtr handle);
+
+        /// <summary>
+        /// 窓のプロセスが高い整合性レベル(管理者権限)で動いているか。
+        /// 判定できない場合は null。トークンを開けないこと自体は
+        /// 保護プロセス等でも起こるため、アクセス拒否だけでは
+        /// 管理者権限とは断定しない(整合性レベルが実際に読めた
+        /// ときだけ true)。
+        /// </summary>
+        public static bool? IsElevatedWindow(IntPtr hWnd)
+        {
+            uint pid = GetProcessId(hWnd);
+            if (pid == 0) return null;
+            IntPtr process = OpenProcess(
+                PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (process == IntPtr.Zero) return null;
+            try
+            {
+                IntPtr token;
+                if (!OpenProcessToken(process, TOKEN_QUERY, out token))
+                    return null;
+                try
+                {
+                    int length;
+                    GetTokenInformation(token, TokenIntegrityLevel,
+                        IntPtr.Zero, 0, out length);
+                    if (length <= 0) return null;
+                    IntPtr buffer = Marshal.AllocHGlobal(length);
+                    try
+                    {
+                        if (!GetTokenInformation(token, TokenIntegrityLevel,
+                                buffer, length, out length))
+                            return null;
+                        // TOKEN_MANDATORY_LABEL: 先頭が SID ポインタ
+                        IntPtr sid = Marshal.ReadIntPtr(buffer);
+                        if (sid == IntPtr.Zero) return null;
+                        int count = Marshal.ReadByte(
+                            GetSidSubAuthorityCount(sid));
+                        if (count <= 0) return null;
+                        int rid = Marshal.ReadInt32(GetSidSubAuthority(
+                            sid, (uint)(count - 1)));
+                        return rid >= SECURITY_MANDATORY_HIGH_RID;
+                    }
+                    finally { Marshal.FreeHGlobal(buffer); }
+                }
+                finally { CloseHandle(token); }
+            }
+            finally { CloseHandle(process); }
+        }
+
         [DllImport("user32.dll")]
         public static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint dwFlags);
 
