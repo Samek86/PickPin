@@ -30,6 +30,9 @@ namespace PickPin
         public event Action<PinnedWindow> Pinned;
         public event Action<PinnedWindow> Unpinned;
         public event Action<IntPtr> LocationChanged;
+        /// <summary>固定中の窓が前面に出たとき。枠オーバーレイを
+        /// その窓のすぐ下へ挿入し直すために使う。</summary>
+        public event Action<IntPtr> ForegroundChanged;
 
         public PinManager(Settings settings)
         {
@@ -89,6 +92,12 @@ namespace PickPin
                 {
                     if (_pinned.Remove(hwnd)) RaiseChanged();
                     return;
+                }
+                if (eventType == Native.EVENT_SYSTEM_FOREGROUND &&
+                    _pinned.ContainsKey(hwnd))
+                {
+                    var f = ForegroundChanged;
+                    if (f != null) f(hwnd);
                 }
                 // SHOW / FOREGROUND: 自動固定の判定
                 if (Native.GetAncestor(hwnd, Native.GA_ROOT) == hwnd)

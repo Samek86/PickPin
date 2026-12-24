@@ -8,7 +8,10 @@ using System.Windows.Threading;
 namespace PickPin
 {
     /// <summary>固定中ウィンドウの外枠に追従するクリック透過の枠。
-    /// 1窓につき1オーバーレイ。最大化/最小化時は隠す。</summary>
+    /// 1窓につき1オーバーレイ。最大化/最小化時は隠す。
+    /// z-order は対象窓のすぐ下に置く。枠線は窓の外側に描くので
+    /// そのまま見え、対象より前にある窓と重なった部分だけが
+    /// 自然に隠れる(固定窓同士が重なっても後ろの枠が前に出ない)。</summary>
     internal class BorderOverlay : Window
     {
         private readonly IntPtr _target;
@@ -23,7 +26,11 @@ namespace PickPin
             Background = Brushes.Transparent;
             ShowInTaskbar = false;
             ResizeMode = ResizeMode.NoResize;
-            Topmost = true;
+            // WPF の Topmost は HWND_TOPMOST への再配置を繰り返して
+            // 対象窓のすぐ下という順序を壊すので使わない。
+            // WS_EX_TOPMOST は OnSourceInitialized で手動で付け、
+            // 最前面バンドの中に留めたまま対象のすぐ下に挿入する。
+            Topmost = false;
             IsHitTestVisible = false;
             Focusable = false;
             ShowActivated = false;
@@ -50,8 +57,9 @@ namespace PickPin
         {
             _hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
             long style = Native.GetExStyle(_hwnd);
-            style |= Native.WS_EX_TRANSPARENT | Native.WS_EX_LAYERED |
-                     Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE;
+            style |= Native.WS_EX_TOPMOST | Native.WS_EX_TRANSPARENT |
+                     Native.WS_EX_LAYERED | Native.WS_EX_TOOLWINDOW |
+                     Native.WS_EX_NOACTIVATE;
             Native.SetExStyle(_hwnd, style);
             UpdatePosition();
         }
@@ -63,9 +71,9 @@ namespace PickPin
                 Native.IsIconic(_target) || Native.IsZoomed(_target) ||
                 Native.IsCloaked(_target))
             {
-                Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0,
-                    Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE |
-                    Native.SWP_HIDEWINDOW);
+                Native.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                    Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER |
+                    Native.SWP_NOACTIVATE | Native.SWP_HIDEWINDOW);
                 return;
             }
             var r = Native.GetFrameBounds(_target);
@@ -84,7 +92,10 @@ namespace PickPin
                 ? 0
                 : (winRadiusPx + expand) / scale;
             _border.CornerRadius = new CornerRadius(outerRadiusDip);
-            Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST,
+            // 対象窓のすぐ下に挿入する(SWP_NOZORDER なし)。
+            // 対象が最前面バンド内にある限り枠もその中に留まり、
+            // 対象より前の窓に重なった部分だけが隠れる。
+            Native.SetWindowPos(_hwnd, _target,
                 r.Left - expand, r.Top - expand,
                 r.Width + expand * 2, r.Height + expand * 2,
                 Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
@@ -105,6 +116,7 @@ namespace PickPin
             _settings = settings;
             _pins.Changed += Sync;
             _pins.LocationChanged += OnLocationChanged;
+            _pins.ForegroundChanged += OnLocationChanged;
             Theme.WindowsThemeChanged += OnWindowsThemeChanged;
             _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
             _timer.Tick += (s, e) => UpdateAll();
@@ -162,6 +174,9 @@ namespace PickPin
 
         public void Dispose()
         {
+            _pins.Changed -= Sync;
+            _pins.LocationChanged -= OnLocationChanged;
+            _pins.ForegroundChanged -= OnLocationChanged;
             Theme.WindowsThemeChanged -= OnWindowsThemeChanged;
             if (_timer != null) _timer.Stop();
             foreach (var ov in _overlays.Values) ov.Close();
