@@ -46,6 +46,10 @@ namespace PickPin
             AllowsTransparency = true;
             Background = Brushes.Transparent;
             FontFamily = Ui.Font;
+            // 固定窓に覆われても設定できるよう、アプリ自身も常に最前面。
+            // 固定窓をクリックするとその窓がバンドの最上位に来るため、
+            // App が定期的に HWND_TOPMOST へ再挿入して上を保つ。
+            Topmost = true;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
             var chrome = new WindowChrome

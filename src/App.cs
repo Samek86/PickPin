@@ -30,6 +30,8 @@ namespace PickPin
         private Mutex _mutex;
         private EventWaitHandle _showEvent;
         private DispatcherTimer _themeTimer;
+        private DispatcherTimer _topmostTimer;
+        private bool _trayMenuOpen;
 
         [STAThread]
         public static void Main(string[] args)
@@ -79,6 +81,7 @@ namespace PickPin
             _borders.Sync();
 
             _main = new MainWindow(_pins, _settings);
+            SetupTopmostKeep();
 
             _hotkeys = new Hotkeys();
             _hotkeys.PickPressed += StartPicker;
@@ -128,6 +131,44 @@ namespace PickPin
             _themeTimer.Start();
         }
 
+        /// <summary>メイン画面と設定画面を固定窓より上に出し続ける。
+        /// 固定窓をクリックするとその窓が最前面バンドの最上位に来て
+        /// Topmost=true だけでは覆われてしまうため、前面変更イベントと
+        /// 400ms 間隔の確認で HWND_TOPMOST へ再挿入する。
+        /// SWP_NOACTIVATE なのでフォーカスは奪わない(固定窓で入力中でも
+        /// 中断されない)。選択モード中とトレイメニュー表示中は止める。
+        /// 隠れている窓・最小化中の窓には触らない(勝手に表示しない)。</summary>
+        private void SetupTopmostKeep()
+        {
+            _pins.ForegroundChanged += hwnd =>
+                Dispatcher.BeginInvoke(new Action(RaiseOwnWindows));
+            _topmostTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(400)
+            };
+            _topmostTimer.Tick += (s, e) => RaiseOwnWindows();
+            _topmostTimer.Start();
+        }
+
+        private void RaiseOwnWindows()
+        {
+            if (_picker != null || _trayMenuOpen) return;
+            RaiseWindowTopmost(_main);
+            // 設定画面はメイン画面より上(後に再挿入した方が上になる)
+            RaiseWindowTopmost(_settingsWindow);
+        }
+
+        private static void RaiseWindowTopmost(Window window)
+        {
+            if (window == null || !window.IsVisible ||
+                window.WindowState == WindowState.Minimized) return;
+            IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(window)
+                .Handle;
+            if (hwnd == IntPtr.Zero) return;
+            Native.SetWindowPos(hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0,
+                Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        }
+
         private void SetupSingleInstanceSignal()
         {
             _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset,
@@ -160,6 +201,9 @@ namespace PickPin
             menu.Items.Add("設定", null, (s, e) => OpenSettings(_main));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("終了", null, (s, e) => ExitApp());
+            // メニュー表示中は最前面への再挿入を止め、メニューを覆わない
+            menu.Opening += (s, e) => _trayMenuOpen = true;
+            menu.Closed += (s, e) => _trayMenuOpen = false;
             _tray.ContextMenuStrip = menu;
             _tray.DoubleClick += (s, e) => ShowMain();
         }
@@ -185,6 +229,7 @@ namespace PickPin
             if (_main.WindowState == WindowState.Minimized)
                 _main.WindowState = WindowState.Normal;
             _main.Activate();
+            RaiseOwnWindows();
         }
 
         public void StartPicker()
@@ -198,6 +243,7 @@ namespace PickPin
             {
                 _picker = null;
                 if (mainWasVisible) ShowMain();
+                else RaiseOwnWindows();
             };
             _picker.Show();
         }
@@ -221,6 +267,7 @@ namespace PickPin
             if (_settingsWindow != null)
             {
                 _settingsWindow.Activate();
+                RaiseOwnWindows();
                 return;
             }
             _settingsWindow = new SettingsWindow(_settings);
@@ -231,6 +278,7 @@ namespace PickPin
                     WindowStartupLocation.CenterScreen;
             _settingsWindow.Closed += (s, e) => _settingsWindow = null;
             _settingsWindow.Show();
+            RaiseOwnWindows();
         }
 
         public void RefreshBorders()

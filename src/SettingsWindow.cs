@@ -23,6 +23,8 @@ namespace PickPin
             AllowsTransparency = true;
             Background = Brushes.Transparent;
             FontFamily = Ui.Font;
+            // メイン画面と同様、固定窓より上に出続ける(App が再挿入)。
+            Topmost = true;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             ResizeMode = ResizeMode.NoResize;
 
